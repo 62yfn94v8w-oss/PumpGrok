@@ -1,0 +1,44 @@
+{
+  "task_id": "paper-approval-roundtrip",
+  "bot": "bot-00-chief",
+  "approved_by": "pending human review",
+  "branch": "cursor/paper-approval-roundtrip-3514",
+  "commands": [
+    {
+      "cmd": "uv run ruff check src/pumpgrok/core/desk_phrase.py src/pumpgrok/core/approval_gate.py src/pumpgrok/execution/paper_roundtrip.py src/pumpgrok/cli/approvals.py src/pumpgrok/cli/paper_cycle.py src/pumpgrok/cli/dispatch.py src/pumpgrok/cli/parsing.py tests/cli/test_approval_record.py tests/execution/test_paper_roundtrip.py",
+      "exit_code": 0
+    },
+    {
+      "cmd": "uv run mypy src/pumpgrok/core/desk_phrase.py src/pumpgrok/core/approval_gate.py src/pumpgrok/execution/paper_roundtrip.py src/pumpgrok/cli/approvals.py src/pumpgrok/cli/paper_cycle.py src/pumpgrok/cli/dispatch.py src/pumpgrok/cli/parsing.py --strict",
+      "exit_code": 0
+    },
+    {
+      "cmd": "uv run pytest -q tests/cli/test_approval_record.py tests/execution/test_paper_roundtrip.py",
+      "exit_code": 0,
+      "note": "15 passed. test_paper_round_trip_stop_loss prints the buy filled, stop_loss sell filled, PositionClosed ledger summary."
+    },
+    {
+      "cmd": "bash scripts/check.sh",
+      "exit_code": 0
+    },
+    {
+      "cmd": "uv run pytest -q tests/risk/test_approval_phrase.py tests/docs/test_doc_consistency.py tests/onboarding/test_docs_commands_implemented.py tests/tools/test_verb_coverage.py",
+      "exit_code": 0
+    }
+  ],
+  "claims": [
+    {
+      "claim": "An operator TTY records one human_buy or human_sell from the desk phrase APPROVE <ticket> <mint> <size> max slippage <pct>%. USD converts once at the prepared SOL/USD rate. Pipes, mismatches, expired RISK CLEAR (300s) and replays write nothing.",
+      "evidence_command_index": 2
+    },
+    {
+      "claim": "SNIPER places one paper buy through exec.quote, exec.simulate and exec.place. EXIT sells once on stop loss (full), take profit (half) or trailing stop (full). An unknown send is reported and not retried. The round trip writes ApprovalRecorded, OrderPlaced, FillRecorded, PositionOpened and PositionClosed.",
+      "evidence_command_index": 2
+    }
+  ],
+  "unverified": [
+    "make lint, make typecheck and make test were not run on the full tree.",
+    "No live RPC, no wallet and no live adapter were exercised. pumpgrok run --mode live was not started.",
+    "The branch prefix is cursor/, so the gates workflow cannot attribute a seat until the branch is renamed to bot-0N-<seat>/..."
+  ]
+}
