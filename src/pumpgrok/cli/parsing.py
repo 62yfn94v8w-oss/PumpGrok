@@ -351,4 +351,73 @@ def build_parser() -> argparse.ArgumentParser:
     _add_promotion(verbs, mode_option)
     _add_tail(verbs, mode_option)
     _add_onboarding(verbs, mode_option)
+    _add_approval_cycle(verbs, mode_option)
     return parser
+
+
+def _add_approval_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--kind",
+        required=True,
+        choices=("human_buy", "human_sell"),
+        help="human_buy or human_sell",
+    )
+    parser.add_argument("--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN")
+    parser.add_argument("--mint", required=True, type=_mint, help="base58 mint address")
+    parser.add_argument(
+        "--size",
+        required=True,
+        help="exact size token: $<usd>, <sol> SOL, or <units> UNITS",
+    )
+    parser.add_argument(
+        "--slippage",
+        required=True,
+        help="exact percent token, such as 3%",
+    )
+    parser.add_argument(
+        "--sol-usd",
+        default=None,
+        dest="sol_usd",
+        help="SOL price in USD; required for a $ size; not a network quote",
+    )
+
+
+def _add_replay_ticket(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN")
+    parser.add_argument(
+        "--replay",
+        required=True,
+        help="verified replay dataset; the only curve source for this paper path",
+    )
+
+
+def _add_approval_cycle(verbs: _VerbsAction, mode_option: _Parser) -> None:
+    approval = verbs.add_parser(
+        "approval",
+        parents=[mode_option],
+        help="prepare or record a human buy or sell approval",
+    )
+    approval_cmd = approval.add_subparsers(dest="cmd", required=True, metavar="APPROVAL")
+    prepare = approval_cmd.add_parser(
+        "prepare", help="print the exact phrase and conversion; write nothing"
+    )
+    _add_approval_flags(prepare)
+    record = approval_cmd.add_parser(
+        "record",
+        help="record the approval after the operator types the phrase on a TTY",
+    )
+    _add_approval_flags(record)
+    sniper = verbs.add_parser("sniper", parents=[mode_option], help="paper buy placement")
+    sniper_cmd = sniper.add_subparsers(dest="cmd", required=True, metavar="SNIPER")
+    sniper_place = sniper_cmd.add_parser(
+        "place", help="quote, simulate, and place one approved paper buy"
+    )
+    _add_replay_ticket(sniper_place)
+    exit_verb = verbs.add_parser("exit", parents=[mode_option], help="paper exit sells")
+    exit_cmd = exit_verb.add_subparsers(dest="cmd", required=True, metavar="EXIT")
+    exit_plan = exit_cmd.add_parser("plan", help="show the fired exit rule; write nothing")
+    _add_replay_ticket(exit_plan)
+    exit_place = exit_cmd.add_parser(
+        "place", help="place one rule sell after a matching human_sell approval"
+    )
+    _add_replay_ticket(exit_place)

@@ -7,6 +7,7 @@ import logging
 import sys
 from collections.abc import Callable, Sequence
 
+from pumpgrok.cli.approvals import approval_verb
 from pumpgrok.cli.backtest import _backtest_verb, _replay_verb
 from pumpgrok.cli.codes import (
     _FIND_ONLY_ROUTES,
@@ -19,6 +20,7 @@ from pumpgrok.cli.errors import UsageError, _not_implemented, _say
 from pumpgrok.cli.events import events_verb
 from pumpgrok.cli.ledger import _ledger_verb
 from pumpgrok.cli.onboarding import onboarding_verb
+from pumpgrok.cli.paper_cycle import exit_verb, sniper_place_verb
 from pumpgrok.cli.parsing import build_parser
 from pumpgrok.cli.promotion_verb import _promotion_verb
 from pumpgrok.cli.verbs_ops import (
@@ -104,6 +106,9 @@ _VERB_HANDLERS: dict[str, Callable[[argparse.Namespace, Settings], int]] = {
     "replay": _replay_verb,
     "events": _events_handler,
     "onboarding": onboarding_verb,
+    "approval": approval_verb,
+    "sniper": sniper_place_verb,
+    "exit": exit_verb,
     "promotion": _promotion_verb,
     "ledger": _ledger_handler,
 }

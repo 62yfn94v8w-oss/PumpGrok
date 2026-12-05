@@ -26,10 +26,13 @@ The strict stage order every ticket follows: Lead (SCOUT), Audit (RISK), Context
    - Audit (RISK).
    - Context (optional WHALE plus SHILL).
    - Ticket Creation (CHIEF): allocate with `pumpgrok ticket next`, write the proposal with `create`.
-   - Human Approval: exact phrase with ticket ID, mint, size, and max slippage.
-   - Single Buy (SNIPER).
+   - Human Approval: the operator records it. An agent may prepare the request and must not type the phrase.
+     Prepare (writes nothing): `pumpgrok approval prepare --kind human_buy --ticket SOL-YYYYMMDD-NNN --mint <MINT> --size '$3.84' --slippage '3%' --sol-usd 192`
+     Record (interactive terminal, operator key, exact retype): `pumpgrok approval record` with the same flags.
+     The line is `APPROVE SOL-YYYYMMDD-NNN <mint> $3.84 max slippage 3%`. SOL size is `<sol> SOL`. A sell of token units is `<units> UNITS`. USD converts once at the prepared SOL/USD rate, half up. The approval expires 300 seconds after `RISK verdict=CLEAR mint=<mint> ticket=<ticket>`.
+   - Single Buy (SNIPER): `pumpgrok sniper place --ticket SOL-YYYYMMDD-NNN --replay <dataset>` runs `exec.quote`, then `exec.simulate`, then `exec.place` once.
    - Monitor (RUG).
-   - Exit (EXIT).
+   - Exit (EXIT): `pumpgrok exit plan --ticket SOL-YYYYMMDD-NNN --replay <dataset>` names the fired rule and the units. After a matching `human_sell`, `pumpgrok exit place` sells once. Take profit sells half the units. Stop loss and trailing stop sell all of them.
    - Journal (CHIEF plus EXIT).
 2. Ticket format is `SOL-YYYYMMDD-NNN`. Generate only via:
 ```bash

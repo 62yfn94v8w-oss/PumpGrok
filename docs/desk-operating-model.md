@@ -43,9 +43,17 @@ A LEAD becomes a paper trade only by passing each seat in order. No seat can ski
 3. WHALE analyses holders and capital flow, but only for a LEAD that RISK cleared or conditioned.
 4. SIGNAL scores momentum and confidence. A score is evidence, never clearance.
 5. A human approves a ticket with its exact ID, `SOL-YYYYMMDD-NNN`. Analysis is not approval.
-6. SNIPER places one paper buy for that ticket. Any unknown or timed-out result is reported as
-   `UNKNOWN RESULT` and reconciled from the ledger. It is never retried blindly.
-7. EXIT manages the open position under its rules and places one paper sell when a rule fires.
+   The operator types `APPROVE SOL-YYYYMMDD-NNN <mint> $3.84 max slippage 3%` (USD or `<sol> SOL`,
+   percent slippage) at `pumpgrok approval record`. The phrase must match the ticket, the mint,
+   the size and the slippage. It expires 300 seconds after RISK CLEAR. Agents may run
+   `approval prepare` and must not type or pipe the phrase.
+6. SNIPER places one paper buy with `pumpgrok sniper place --ticket <id> --replay <dataset>`:
+   `exec.quote`, then `exec.simulate`, then `exec.place`. Any unknown or timed-out result is
+   reported as `UNKNOWN RESULT - reconcile by signature` and reconciled from the ledger. It is
+   never retried.
+7. EXIT manages the open position. `pumpgrok exit place --ticket <id> --replay <dataset>` sells
+   when stop-loss, a half-size take-profit, or a trailing stop fires, after a matching
+   `human_sell` approval, through the same single-send rule.
 8. JOURNAL records every event, and produces the daily and weekly reports from the ledger.
 
 CHIEF watches the whole flow. It halts new entries when daily loss reaches the configured limit
