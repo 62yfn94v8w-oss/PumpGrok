@@ -40,7 +40,7 @@ timeout/error   -> UNKNOWN RESULT, reconcile by signature, wait for a new approv
 ## L2 - Method
 
 1. S1 - Check the ticket: status APPROVED, RISK verdict CLEAR (or CONDITIONAL with every condition met), and a matching approval id for this exact ticket, mint, size, and slippage. Any mismatch stops the flow.
-2. S2 - Read the market: take `market.price` for the live mid and `onchain.priority_fee` for the current fee level. The quote is informational (route plus priority); it is never the fill price.
+2. S2 - Read the market. Replay fills from the fixture curve. A live paper order reads the configured RPC pool when `rpc.endpoints` is set (the `x-api-key` header only on `rpc.api_key_hosts`, defaulting to the first host) and a Jupiter quote for route, price impact and out amount, plus DexScreener or GeckoTerminal for price and liquidity. The live fill price is that quote, impact included. A stale or missing read refuses. The quote is never a chain send.
 3. S3 - Quote and simulate: call `exec.quote` for the route, then `exec.simulate` to prove the order would land. A failing simulation is a NO-GO, not a reason to skip simulation.
 4. S4 - Place once: call `exec.place` with the ticket id, side, decision id, and approval id. The idempotency key derives from (ticket_id, side, decision_id); the same decision re-placed returns the first fill.
 5. S5 - Confirm or reconcile: on success record the fill, fee paid, and route via `exec.positions`. On timeout or error report "UNKNOWN RESULT - reconcile by signature" and wait; never retry without a new human approval.
@@ -54,7 +54,7 @@ timeout/error   -> UNKNOWN RESULT, reconcile by signature, wait for a new approv
 | Simulation fails | Route illiquid or fee spike beyond tolerance | NO-GO; report the cause; never place an unsimulated order |
 | UNKNOWN RESULT | Timeout or ambiguous response from place | Reconcile by signature via ledger read; never second-send |
 | Duplicate decision id | Same (ticket, side, decision) placed twice | The registry returns the first fill; a genuinely new intent needs a new decision id |
-| No approval id | Autonomous or human approval never issued | Refuse; paper buys require a valid approval id (G-6) |
+| No approval id | Autonomous or human approval never issued | Refuse; paper buys require a valid approval id (G-6). Opt-in auto paper mints an `auto/paper` record only after a fresh RISK CLEAR, and only when engagement and mode are paper |
 
 ## References
 

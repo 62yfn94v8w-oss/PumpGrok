@@ -1,0 +1,43 @@
+{
+  "task_id": "live-paper-auto",
+  "bot": "bot-02-risk",
+  "approved_by": "pending human review",
+  "branch": "cursor/live-paper-auto-abd3",
+  "commands": [
+    {
+      "cmd": "uv run ruff check src tests/execution/test_live_quote_paper.py tests/config/test_aggressive_overlay.py tests/cli/test_approval_record.py tests/tools/onchain/test_rpc.py tests/config/test_settings_surface_characterization.py",
+      "exit_code": 0
+    },
+    {
+      "cmd": "uv run mypy src/pumpgrok/execution/live_quotes.py src/pumpgrok/execution/live_paper.py src/pumpgrok/cli/paper_cycle.py src/pumpgrok/cli/approvals.py src/pumpgrok/tools/onchain/rpc.py src/pumpgrok/config/sections/core.py --strict",
+      "exit_code": 0
+    },
+    {
+      "cmd": "uv run pytest -q tests/execution/test_live_quote_paper.py tests/config/test_aggressive_overlay.py tests/tools/onchain/test_rpc.py tests/cli/test_approval_record.py tests/execution/test_paper_roundtrip.py tests/quality/test_no_plain_swallow.py tests/config/test_settings_surface_characterization.py",
+      "exit_code": 0
+    },
+    {
+      "cmd": "bash scripts/check.sh",
+      "exit_code": 0
+    }
+  ],
+  "claims": [
+    {
+      "claim": "sniper place and exit plan/place accept --live. The fill comes from a Jupiter quote including price impact, with DexScreener or GeckoTerminal for price and liquidity. A stale or missing quote is refused. --replay still fills from the fixture curve.",
+      "evidence_command_index": 2
+    },
+    {
+      "claim": "paper.auto_approve records one auto/paper ApprovalRecord and one buy after a fresh RISK CLEAR, only when mode and engagement are paper. KILL and CONDITIONAL do not auto-place. Live mode still refuses approval record and sniper place. Sizes and exit rules are read from risk and exits.",
+      "evidence_command_index": 2
+    },
+    {
+      "claim": "The x-api-key header is sent only to rpc.api_key_hosts, defaulting to the first endpoint host. A later public failover endpoint does not receive the key.",
+      "evidence_command_index": 2
+    }
+  ],
+  "unverified": [
+    "make lint, make typecheck and make test were not run on the full tree.",
+    "No live Helius call, no wallet and no live adapter were exercised. pumpgrok run --mode live was not started.",
+    "The branch prefix is cursor/, so the gates workflow cannot attribute a seat until the branch is renamed to bot-0N-<seat>/..."
+  ]
+}

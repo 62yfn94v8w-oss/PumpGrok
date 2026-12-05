@@ -131,6 +131,19 @@ def _add_risk_chief_rug(verbs: _VerbsAction, mode_option: _Parser) -> None:
     risk_cmd = risk.add_subparsers(dest="cmd", required=True, metavar="RISK")
     risk_audit = risk_cmd.add_parser("audit", help="audit open leads")
     risk_audit.add_argument("--pending", action="store_true", help="audit pending leads only")
+    risk_verdict = risk_cmd.add_parser(
+        "verdict", help="record a RISK verdict on the paper ledger"
+    )
+    risk_verdict.add_argument(
+        "--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN"
+    )
+    risk_verdict.add_argument("--mint", required=True, type=_mint, help="base58 mint address")
+    risk_verdict.add_argument(
+        "--verdict",
+        required=True,
+        choices=("CLEAR", "CONDITIONAL", "KILL", "BLIND"),
+        help="CLEAR, CONDITIONAL, KILL or BLIND",
+    )
     chief = verbs.add_parser("chief", parents=[mode_option], help="chief verbs")
     chief_cmd = chief.add_subparsers(dest="cmd", required=True, metavar="CHIEF")
     chief_cmd.add_parser("pickup", help="route CLEAR/CONDITIONAL briefs to tickets")
@@ -249,6 +262,13 @@ def _add_tail(verbs: _VerbsAction, mode_option: _Parser) -> None:
     _add_paper_trade_flags(paper_buy)
     paper_sell = paper_cmd.add_parser("sell", help="paper sell against the paper engine")
     _add_paper_trade_flags(paper_sell)
+    paper_auto = paper_cmd.add_parser(
+        "auto",
+        help="one paper buy from a fresh RISK CLEAR when paper auto-approve is on",
+    )
+    paper_auto.add_argument(
+        "--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN"
+    )
     live = verbs.add_parser("live", parents=[mode_option], help="live verbs")
     live_cmd = live.add_subparsers(dest="cmd", required=True, metavar="LIVE")
     live_serve = live_cmd.add_parser("serve", help="serve the live-data paper root")
@@ -372,7 +392,7 @@ def _add_approval_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--slippage",
         required=True,
-        help="exact percent token, such as 3%",
+        help="exact percent token, such as 3%%",
     )
     parser.add_argument(
         "--sol-usd",
@@ -383,11 +403,17 @@ def _add_approval_flags(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_replay_ticket(parser: argparse.ArgumentParser) -> None:
+    """``--replay`` keeps the fixture curve. ``--live`` prices a real mint and does not send."""
     parser.add_argument("--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN")
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
         "--replay",
-        required=True,
-        help="verified replay dataset; the only curve source for this paper path",
+        help="verified replay dataset; the curve source for this paper path",
+    )
+    source.add_argument(
+        "--live",
+        action="store_true",
+        help="paper-fill at a live quote; no transaction is sent",
     )
 
 
@@ -421,3 +447,20 @@ def _add_approval_cycle(verbs: _VerbsAction, mode_option: _Parser) -> None:
         "place", help="place one rule sell after a matching human_sell approval"
     )
     _add_replay_ticket(exit_place)
+    exit_monitor = exit_cmd.add_parser(
+        "monitor", help="mark a paper position and fire the configured exit rules"
+    )
+    exit_monitor.add_argument(
+        "--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN"
+    )
+    exit_monitor.add_argument(
+        "--live",
+        action="store_true",
+        required=True,
+        help="paper-fill at a live quote; no transaction is sent",
+    )
+    exit_monitor.add_argument(
+        "--once",
+        action="store_true",
+        help="evaluate one mark and return",
+    )

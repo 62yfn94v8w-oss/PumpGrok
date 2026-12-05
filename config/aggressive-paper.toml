@@ -1,0 +1,33 @@
+# Operator overlay for the aggressive paper desk. Point PUMPGROK_CONFIG here.
+# Risk and exit numbers live in this file. The code reads them; it does not
+# hardcode a position cap or an exit percent. Auto-approval stays off until
+# the operator sets paper.auto_approve = true. Mode and engagement must both
+# be paper or settings refuse to load.
+
+[execution]
+mode = "paper"
+
+[risk]
+max_trade_fraction = "0.03"
+max_token_fraction = "0.07"
+daily_loss_halt_fraction = "0.05"
+drawdown_halt_fraction = "0.18"
+max_open_positions = 5
+max_trades_per_day = 30
+
+[exits]
+stop_loss_pct = 18.0
+take_profit_pct = 180.0
+trailing_stop_pct = 22.0
+max_hold_seconds = 2400.0
+stop_loss_poll_seconds = 5.0
+
+[paper]
+engagement = "paper"
+auto_approve = false
+max_slippage_bps = 300
+
+[rpc]
+endpoints = ["https://mainnet.helius-rpc.com", "https://api.mainnet-beta.solana.com"]
+# The key is PUMPGROK_RPC__API_KEY. It is sent only to the first host unless
+# api_key_hosts names more. The public failover endpoint stays keyless.

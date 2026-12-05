@@ -3,9 +3,10 @@
 Tenacity ``AsyncRetrying`` drives retries with ``sleep=clock.sleep`` and a
 seeded wait, so replays reproduce every delay from the fixture alone (R27).
 Endpoints are keyless URLs only; a paid-provider key travels separately in
-``api_key`` and is sent as an ``x-api-key`` header. The header name is
-provisional pending provider confirmation (Open Q7); keyless public RPC is
-all Phase 2 tests use.
+``api_key`` and is sent as an ``x-api-key`` header. Helius accepts that
+header (Open Q7). The header is attached only for hosts in ``api_key_hosts``
+(default: the first endpoint's host), so a later keyless failover URL never
+receives it. Keyless public RPC is what the tests use.
 
 Nothing raised or logged here carries an endpoint URL, a header value, or
 ``str(exc)`` from httpx: errors name the method and the endpoint count only
@@ -17,6 +18,7 @@ from __future__ import annotations
 import random
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import SecretStr
@@ -31,6 +33,11 @@ from pumpgrok.core.errors import DataStale
 from pumpgrok.core.tool import RetryPolicy
 from pumpgrok.replay.clock import Clock
 from pumpgrok.replay.rng import make_rng
+
+
+def _first_host(endpoints: Sequence[str]) -> frozenset[str]:
+    host = (urlsplit(endpoints[0]).hostname or "").lower() if endpoints else ""
+    return frozenset({host}) if host else frozenset()
 
 
 class RpcError(RuntimeError):
@@ -93,6 +100,7 @@ class RpcClient:
         rng: random.Random | None = None,
         *,
         api_key: SecretStr | None = None,
+        api_key_hosts: Sequence[str] | None = None,
         timeout_seconds: float = 15.0,
         max_attempts_per_endpoint: int = 3,
         retry: RetryPolicy | None = None,
@@ -106,6 +114,7 @@ class RpcClient:
         # from the composition-root seed; the default below is test-only.
         self._rng = rng if rng is not None else make_rng()
         self._api_key = api_key if api_key is not None else SecretStr("")
+        self._api_key_hosts = tuple(host.strip().lower() for host in (api_key_hosts or ()) if host)
         self._timeout_seconds = timeout_seconds
         if retry is None:
             retry = RetryPolicy(
@@ -124,17 +133,22 @@ class RpcClient:
     def endpoint_count(self) -> int:
         return len(self._endpoints)
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, endpoint: str) -> dict[str, str]:
+        """``x-api-key`` only for a configured provider host. Other endpoints stay keyless."""
         key = self._api_key.get_secret_value()
-        if key:
-            return {"x-api-key": key}
-        return {}
+        if not key:
+            return {}
+        host = (urlsplit(endpoint).hostname or "").lower()
+        allowed = self._api_key_hosts or _first_host(self._endpoints)
+        if host not in allowed:
+            return {}
+        return {"x-api-key": key}
 
     async def _post_once(self, endpoint: str, method: str, params: list[Any]) -> Any:
         resp = await self._client.post(
             endpoint,
             json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-            headers=self._headers(),
+            headers=self._headers(endpoint),
             timeout=self._timeout_seconds,
         )
         resp.raise_for_status()

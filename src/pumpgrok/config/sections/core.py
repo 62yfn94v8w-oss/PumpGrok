@@ -116,6 +116,8 @@ class RpcSettings(BaseModel):
 
     endpoints: list[str] = Field(default_factory=lambda: ["https://api.mainnet-beta.solana.com"])
     api_key: SecretStr = SecretStr("")
+    # Empty means the first endpoint's host. The key is not sent to any other host.
+    api_key_hosts: tuple[str, ...] = ()
 
     @field_validator("endpoints")
     @classmethod
@@ -123,6 +125,26 @@ class RpcSettings(BaseModel):
         for endpoint in v:
             _require_scheme(endpoint, ("https", "wss"), "rpc.endpoints")
         return v
+
+    @field_validator("api_key_hosts")
+    @classmethod
+    def _hostnames(cls, hosts: tuple[str, ...]) -> tuple[str, ...]:
+        cleaned: list[str] = []
+        for index, host in enumerate(hosts):
+            name = host.strip().lower()
+            if not name or any(char in name for char in ":/@\\ \t") or "." not in name:
+                raise ValueError(f"api_key_hosts entry {index} is not a hostname")
+            cleaned.append(name)
+        return tuple(cleaned)
+
+    def key_hosts(self) -> tuple[str, ...]:
+        """Hosts that may receive ``api_key``. Defaults to the first endpoint's host."""
+        if self.api_key_hosts:
+            return self.api_key_hosts
+        if not self.endpoints:
+            return ()
+        host = urlsplit(self.endpoints[0]).hostname
+        return (host.lower(),) if host else ()
 
 
 class GrokSettings(BaseModel):
