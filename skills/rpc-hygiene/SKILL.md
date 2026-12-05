@@ -34,7 +34,7 @@ secret in URL or log line -> redact immediately, rotate the key out of band
 
 1. S1 - Use the ordered list: send reads to the primary Solana RPC first, then fail over strictly in the configured order. Never reorder by latency hunches and never fan out to unlisted endpoints.
 2. S2 - Respect the rate limits: each endpoint carries a budget; when the budget is spent, back off with the configured retry (timeout, 5xx, and 429 only) instead of hammering. Malformed responses are typed `DataStale`, never exceptions that skip handling.
-3. S3 - Keep keys out of text: the API key travels in headers or redacted config, never in URLs, log lines, or error messages. If a key leaks into a log, redact the line and rotate the key.
+3. S3 - Keep keys out of text: the API key travels in the `x-api-key` header (Helius accepts this header) or redacted config, never in URLs, log lines, or error messages. The header is sent only to `rpc.api_key_hosts`, which defaults to the first endpoint's host, so a later keyless URL such as `https://api.mainnet-beta.solana.com` never receives it. If a key leaks into a log, redact the line and rotate the key.
 4. S4 - Mark staleness honestly: when every endpoint is degraded, label the data stale with its age and stop ticket flow that depends on it. A stale price is information; a guessed price is a lie.
 5. S5 - Stay in your grant: SCOUT, WHALE, SNIPER, RUG, and EXIT each call only their rostered subset. Needing another subset is a roster change through RISK, not a reason to borrow.
 

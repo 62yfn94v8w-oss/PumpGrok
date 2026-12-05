@@ -24,8 +24,13 @@ from pumpgrok.replay.clock import parse_ts_utc
 #: ticket is still inside this window.
 RISK_CLEAR_FRESHNESS_S = 300.0
 
-_CLEAR_PREFIX = "RISK verdict=CLEAR "
 _DEAD_TICKET = frozenset({"EXPIRED", "CANCELLED", "REJECTED", "KILLED"})
+VERDICT_WORDS = ("CLEAR", "CONDITIONAL", "KILL", "BLIND")
+
+
+def risk_verdict_text(verdict: str, mint: str, ticket_id: str) -> str:
+    """The ledger line ``approval`` and auto-paper match exactly."""
+    return f"RISK verdict={verdict} mint={mint} ticket={ticket_id}"
 Kind = Literal["human_buy", "human_sell"]
 
 
@@ -144,6 +149,11 @@ def active_approval(
     return matches[0]
 
 
+def require_ticket_mint(store: LedgerStore, ticket_id: str, mint: str) -> None:
+    """The latest ticket note must still be open and must name ``mint``."""
+    _require_ticket(store, ticket_id, mint)
+
+
 def _require_ticket(store: LedgerStore, ticket_id: str, mint: str) -> None:
     notes = _ticket_notes(store, ticket_id)
     if not notes:
@@ -179,7 +189,7 @@ def _require_first(store: LedgerStore, ticket_id: str, kind: str) -> None:
 
 def _clear_epoch(store: LedgerStore, ticket_id: str, mint: str) -> float | None:
     latest: float | None = None
-    wanted = f"{_CLEAR_PREFIX}mint={mint} ticket={ticket_id}"
+    wanted = risk_verdict_text("CLEAR", mint, ticket_id)
     for event in store.read(types=["JournalNote"], limit=None):
         payload = event.get("payload")
         if not isinstance(payload, dict) or payload.get("note_kind") != "verdict":

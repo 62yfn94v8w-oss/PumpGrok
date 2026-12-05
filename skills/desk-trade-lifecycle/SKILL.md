@@ -29,10 +29,11 @@ The strict stage order every ticket follows: Lead (SCOUT), Audit (RISK), Context
    - Human Approval: the operator records it. An agent may prepare the request and must not type the phrase.
      Prepare (writes nothing): `pumpgrok approval prepare --kind human_buy --ticket SOL-YYYYMMDD-NNN --mint <MINT> --size '$3.84' --slippage '3%' --sol-usd 192`
      Record (interactive terminal, operator key, exact retype): `pumpgrok approval record` with the same flags.
-     The line is `APPROVE SOL-YYYYMMDD-NNN <mint> $3.84 max slippage 3%`. SOL size is `<sol> SOL`. A sell of token units is `<units> UNITS`. USD converts once at the prepared SOL/USD rate, half up. The approval expires 300 seconds after `RISK verdict=CLEAR mint=<mint> ticket=<ticket>`.
-   - Single Buy (SNIPER): `pumpgrok sniper place --ticket SOL-YYYYMMDD-NNN --replay <dataset>` runs `exec.quote`, then `exec.simulate`, then `exec.place` once.
-   - Monitor (RUG).
-   - Exit (EXIT): `pumpgrok exit plan --ticket SOL-YYYYMMDD-NNN --replay <dataset>` names the fired rule and the units. After a matching `human_sell`, `pumpgrok exit place` sells once. Take profit sells half the units. Stop loss and trailing stop sell all of them.
+     The line is `APPROVE SOL-YYYYMMDD-NNN <mint> $3.84 max slippage 3%`. SOL size is `<sol> SOL`. A sell of token units is `<units> UNITS`. USD converts once at the prepared SOL/USD rate, half up. Omit `--sol-usd` and the desk reads a public SOL/USD quote; a missing quote refuses. The approval expires 300 seconds after `RISK verdict=CLEAR mint=<mint> ticket=<ticket>`.
+     RISK writes that line with `pumpgrok risk verdict --ticket <ticket> --mint <mint> --verdict CLEAR`. KILL and CONDITIONAL use the same verb and never auto-place.
+   - Single Buy (SNIPER): `pumpgrok sniper place --ticket <ticket> --replay <dataset>` or `--live`. Replay runs `exec.quote`, then `exec.simulate`, then `exec.place` once. Live paper uses the quote's out amount and price impact and sends no transaction.
+   - Monitor (RUG), then EXIT: `pumpgrok exit monitor --ticket <ticket> --live` applies the configured exit rules. `pumpgrok exit plan --ticket <ticket> --live` names the rule and writes nothing.
+   - Auto paper, opt-in only: `[paper] engagement = "paper"` and `auto_approve = true` in the operator TOML, with `[execution] mode = "paper"`. A fresh CLEAR then records one `auto/paper` approval and one buy sized by `risk.max_trade_fraction` (never above `max_token_fraction`), inside `risk.max_open_positions`. Slippage defaults to `paper.max_slippage_bps` (300). The same flag is refused when mode or engagement is not paper. Live mode still requires the human-typed phrase.
    - Journal (CHIEF plus EXIT).
 2. Ticket format is `SOL-YYYYMMDD-NNN`. Generate only via:
 ```bash

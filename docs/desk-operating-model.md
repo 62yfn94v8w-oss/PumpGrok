@@ -47,13 +47,17 @@ A LEAD becomes a paper trade only by passing each seat in order. No seat can ski
    percent slippage) at `pumpgrok approval record`. The phrase must match the ticket, the mint,
    the size and the slippage. It expires 300 seconds after RISK CLEAR. Agents may run
    `approval prepare` and must not type or pipe the phrase.
-6. SNIPER places one paper buy with `pumpgrok sniper place --ticket <id> --replay <dataset>`:
-   `exec.quote`, then `exec.simulate`, then `exec.place`. Any unknown or timed-out result is
-   reported as `UNKNOWN RESULT - reconcile by signature` and reconciled from the ledger. It is
-   never retried.
-7. EXIT manages the open position. `pumpgrok exit place --ticket <id> --replay <dataset>` sells
-   when stop-loss, a half-size take-profit, or a trailing stop fires, after a matching
-   `human_sell` approval, through the same single-send rule.
+6. SNIPER places one paper buy with `pumpgrok sniper place --ticket <id> --replay <dataset>`
+   or `--live`. Replay runs `exec.quote`, then `exec.simulate`, then `exec.place`. Live paper
+   fills at a public quote (price impact included) and sends no transaction. Any unknown or
+   timed-out result is reported as `UNKNOWN RESULT - reconcile by signature` and reconciled
+   from the ledger. It is never retried.
+7. EXIT manages the open position. Rules come from the `exits` config (stop loss, half-size
+   take profit, trailing stop, max hold). `pumpgrok exit monitor --ticket <id> --live` marks
+   on `exits.stop_loss_poll_seconds`. A matching `human_sell` is required unless
+   `[paper] auto_approve` is true under paper engagement, which records an `auto/paper`
+   approval and one buy after `pumpgrok risk verdict --verdict CLEAR`. KILL and CONDITIONAL
+   do not auto-place. Live mode still requires the typed human phrase.
 8. JOURNAL records every event, and produces the daily and weekly reports from the ledger.
 
 CHIEF watches the whole flow. It halts new entries when daily loss reaches the configured limit

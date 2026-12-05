@@ -15,7 +15,7 @@ from pumpgrok.cli.parsing import build_parser
 from pumpgrok.config.settings import load_settings
 from pumpgrok.core.desk_phrase import DeskPhraseError, parse_desk_phrase
 from pumpgrok.core.risk_budget import RiskBudget
-from pumpgrok.execution.paper_roundtrip import MAX_OPEN_POSITIONS, assert_paper_budget
+from pumpgrok.execution.paper_roundtrip import assert_paper_budget, position_cap
 from pumpgrok.ledger import operator_choices as oc
 from pumpgrok.ledger.paths import PAPER_LEDGER_PATH
 from pumpgrok.ledger.store import LedgerStore
@@ -26,6 +26,14 @@ MINT = "So11111111111111111111111111111111111111112"
 OTHER = "So22222222222222222222222222222222222222222"
 START = 1_769_900_000.0
 TICKET = "SOL-20260201-001"
+
+
+def test_approval_help_renders() -> None:
+    parser = build_parser()
+    for command in ("prepare", "record"):
+        with pytest.raises(SystemExit) as caught:
+            parser.parse_args(["approval", command, "--help"])
+        assert caught.value.code == 0
 
 
 def test_usd_and_sol_convert_once() -> None:
@@ -55,13 +63,12 @@ def test_near_match_is_not_an_approval() -> None:
         )
 
 
-def test_budget_refuses_trade_above_token_cap_and_a_fourth_slot() -> None:
+def test_budget_refuses_a_trade_above_the_token_cap() -> None:
     with pytest.raises(Exception, match="max_trade_fraction"):
         assert_paper_budget(
             RiskBudget(max_trade_fraction=Decimal("0.20"), max_token_fraction=Decimal("0.05"))
         )
-    with pytest.raises(Exception, match="max_open_positions"):
-        assert_paper_budget(RiskBudget(max_open_positions=MAX_OPEN_POSITIONS + 1))
+    assert position_cap(RiskBudget(max_open_positions=5)) == 5
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch):

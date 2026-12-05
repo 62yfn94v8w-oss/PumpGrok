@@ -10,13 +10,17 @@ nothing. The operator key is never printed.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
+import httpx
+
 from pumpgrok.cli.codes import EXIT_CONFIG, EXIT_LIVE, EXIT_OK
 from pumpgrok.cli.errors import UsageError, _say
+from pumpgrok.cli.paper_cycle import build_live_book
 from pumpgrok.config.settings import Settings
 from pumpgrok.core.approval_gate import (
     ApprovalError,
@@ -30,6 +34,7 @@ from pumpgrok.core.desk_phrase import (
     parse_desk_phrase,
 )
 from pumpgrok.core.ids import mint_approval_id
+from pumpgrok.execution.live_quotes import LiveQuoteError
 from pumpgrok.ledger import operator_choices as oc
 from pumpgrok.ledger.paths import PAPER_LEDGER_PATH
 from pumpgrok.ledger.store import LedgerStore
@@ -55,8 +60,33 @@ def _sol_usd(raw: str | None) -> Decimal | None:
     return rate
 
 
-def _parsed(args: argparse.Namespace) -> tuple[str, Decimal | None, DeskApproval]:
+def _resolve_rate(args: argparse.Namespace, settings: Settings) -> Decimal | None:
+    """Use ``--sol-usd`` when given. A ``$`` size otherwise takes a public SOL/USD quote."""
     rate = _sol_usd(getattr(args, "sol_usd", None))
+    if rate is not None or not str(args.size).lstrip().startswith("$"):
+        return rate
+    try:
+        return asyncio.run(_fetch_sol_usd(settings))
+    except LiveQuoteError as exc:
+        raise UsageError(
+            "SOL/USD quote missing; pass --sol-usd or retry when the quote is live"
+        ) from exc
+
+
+async def _fetch_sol_usd(settings: Settings) -> Decimal:
+    clock = WallClock()
+    client = httpx.AsyncClient()
+    try:
+        book = build_live_book(settings, client, clock)
+        return await book.sol_usd(clock.now())
+    finally:
+        await client.aclose()
+
+
+def _parsed(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[str, Decimal | None, DeskApproval]:
+    rate = _resolve_rate(args, settings)
     phrase = canonical_phrase(args.ticket, args.mint, args.size, args.slippage)
     try:
         parsed = parse_desk_phrase(phrase, sol_usd=rate)
@@ -78,7 +108,7 @@ def _prepare(args: argparse.Namespace, settings: Settings) -> int:
     refused = _refuse_live(settings)
     if refused is not None:
         return refused
-    phrase, rate, parsed = _parsed(args)
+    phrase, rate, parsed = _parsed(args, settings)
     body = {
         "phrase": phrase,
         "kind": args.kind,
@@ -98,7 +128,7 @@ def _record(args: argparse.Namespace, settings: Settings, *, clock: Clock | None
     refused = _refuse_live(settings)
     if refused is not None:
         return refused
-    phrase, rate, parsed = _parsed(args)
+    phrase, rate, parsed = _parsed(args, settings)
     active = clock if clock is not None else WallClock()
     now_epoch = active.now()
     now = datetime.fromtimestamp(now_epoch, UTC)

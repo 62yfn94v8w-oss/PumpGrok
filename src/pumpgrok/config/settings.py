@@ -27,9 +27,9 @@ import os
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, Self, get_args
 
-from pydantic import BaseModel, Field, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import (
     BaseSettings,
     EnvSettingsSource,
@@ -63,6 +63,7 @@ from pumpgrok.config.sections.engine import (
     ScoringWeights,
 )
 from pumpgrok.config.sections.ops import HealthSettings, NotifySettings, OpsSettings
+from pumpgrok.config.sections.paper import PaperSettings, paper_auto_refusal
 from pumpgrok.config.sections.v4 import (
     BacktestV2Settings,
     DatafeedSettings,
@@ -97,6 +98,7 @@ __all__ = [
     "NotifySettings",
     "OpsSettings",
     "PaperFeesSettings",
+    "PaperSettings",
     "PlatformSettings",
     "PromotionSettings",
     "RecorderSettings",
@@ -284,6 +286,16 @@ class Settings(BaseSettings):
     promotion: PromotionSettings = Field(default_factory=PromotionSettings)
     signer: SignerSettings = Field(default_factory=SignerSettings)
     paper_fees: PaperFeesSettings = Field(default_factory=PaperFeesSettings)
+    paper: PaperSettings = Field(default_factory=PaperSettings)
+
+    @model_validator(mode="after")
+    def _auto_approve_is_paper_only(self) -> Self:
+        refusal = paper_auto_refusal(
+            self.effective_mode, self.paper.engagement, self.paper.auto_approve
+        )
+        if refusal is not None:
+            raise ValueError(refusal)
+        return self
 
     @property
     def effective_mode(self) -> Mode:

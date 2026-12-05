@@ -159,6 +159,60 @@ async def test_api_key_travels_in_header_only() -> None:
     assert "s3cret" not in seen["url"]
 
 
+async def test_api_key_header_is_scoped_to_the_provider_host() -> None:
+    """Helius receives x-api-key. The public failover endpoint does not."""
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.host, request.headers.get("x-api-key", "")))
+        if request.url.host == "mainnet.helius-rpc.com":
+            return httpx.Response(401, json={"jsonrpc": "2.0", "id": 1, "error": {"code": 401}})
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "public"})
+
+    rpc = _rpc(
+        handler,
+        endpoints=(
+            "https://mainnet.helius-rpc.com",
+            "https://api.mainnet-beta.solana.com",
+        ),
+        api_key=SecretStr("paid-key"),
+        retry=RetryPolicy(attempts=1, base_s=0.0, max_s=0.0),
+    )
+    assert await rpc.call("getAccountInfo", ["mint"]) == "public"
+    assert seen == [
+        ("mainnet.helius-rpc.com", "paid-key"),
+        ("api.mainnet-beta.solana.com", ""),
+    ]
+    assert all("paid-key" not in host for host, _header in seen)
+
+
+async def test_explicit_api_key_hosts_override_the_first_endpoint() -> None:
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.host, request.headers.get("x-api-key", "")))
+        if request.url.host != "mainnet.helius-rpc.com":
+            return httpx.Response(401, json={"jsonrpc": "2.0", "id": 1, "error": {"code": 401}})
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "ok"})
+
+    transport = httpx.MockTransport(handler)
+    client = httpx.AsyncClient(transport=transport)
+    rpc = RpcClient(
+        ["https://api.mainnet-beta.solana.com", "https://mainnet.helius-rpc.com"],
+        client,
+        WallClock(),
+        rng=random.Random(1),
+        retry=RetryPolicy(attempts=1, base_s=0.0, max_s=0.0),
+        api_key=SecretStr("paid-key"),
+        api_key_hosts=("mainnet.helius-rpc.com",),
+    )
+    assert await rpc.call("getHealth", []) == "ok"
+    assert seen == [
+        ("api.mainnet-beta.solana.com", ""),
+        ("mainnet.helius-rpc.com", "paid-key"),
+    ]
+
+
 async def test_no_key_sends_no_auth_header() -> None:
     seen: dict[str, bool] = {}
 

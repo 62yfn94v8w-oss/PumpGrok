@@ -35,7 +35,7 @@ The hard gate between an APPROVED ticket and a single paper send. SNIPER (buys) 
    - A live quote was obtained within the last 30-60 s.
    - The returned mint and expected size match the approved ticket.
 2. Prepare the route with the `jupiter-routing` skill (quote-only `api.jup.ag/swap/v2/order`, never `/execute`, `/build`, or `/submit`).
-3. SNIPER buys with `pumpgrok sniper place --ticket <ticket> --replay <dataset>`: `exec.quote`, then `exec.simulate`, then `exec.place`, once. EXIT sells with `pumpgrok exit place` the same way when stop loss, take profit (half the open units) or trailing stop fires, and only when a `human_sell` approval matches those units.
+3. SNIPER buys with `pumpgrok sniper place --ticket <ticket> --replay <dataset>` (fixture curve) or `pumpgrok sniper place --ticket <ticket> --live` (a live quote, still a paper fill, no transaction). The path is `exec.quote`, then `exec.simulate`, then `exec.place`, once, on the replay source. The live source prices the fill from the quote, including price impact, and refuses a stale or missing quote. EXIT sells with `pumpgrok exit place` the same way when the configured exit rules fire (stop loss, take profit of half the open units, trailing stop, max hold). A human `human_sell` must match those units unless paper auto-approve is on. `pumpgrok exit monitor --ticket <ticket> --live` marks the position on `exits.stop_loss_poll_seconds`.
 4. On a timed-out or unknown send, stop and report `UNKNOWN RESULT - reconcile by signature`. Do not send again. A quote or simulate refusal is not a send.
 
 ## Failure modes

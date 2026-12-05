@@ -20,7 +20,12 @@ from pumpgrok.cli.errors import UsageError, _not_implemented, _say
 from pumpgrok.cli.events import events_verb
 from pumpgrok.cli.ledger import _ledger_verb
 from pumpgrok.cli.onboarding import onboarding_verb
-from pumpgrok.cli.paper_cycle import exit_verb, sniper_place_verb
+from pumpgrok.cli.paper_cycle import (
+    exit_verb,
+    paper_auto_verb,
+    risk_verdict_verb,
+    sniper_place_verb,
+)
 from pumpgrok.cli.parsing import build_parser
 from pumpgrok.cli.promotion_verb import _promotion_verb
 from pumpgrok.cli.verbs_ops import (
@@ -115,6 +120,10 @@ _VERB_HANDLERS: dict[str, Callable[[argparse.Namespace, Settings], int]] = {
 
 
 def _route(args: argparse.Namespace, settings: Settings) -> int:
+    if args.verb == "risk" and getattr(args, "cmd", None) == "verdict":
+        return risk_verdict_verb(args, settings)
+    if args.verb == "paper" and getattr(args, "cmd", None) == "auto":
+        return paper_auto_verb(args, settings)
     find_route = _FIND_ONLY_ROUTES.get(args.verb)
     if find_route is not None:
         seat, capabilities = find_route

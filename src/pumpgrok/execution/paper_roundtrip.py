@@ -3,13 +3,15 @@
 SNIPER buys and EXIT sells go through ``exec.quote``, then ``exec.simulate``,
 then ``exec.place``, once. A timed-out or unknown place is reported as
 ``UNKNOWN RESULT - reconcile by signature`` and is not retried. The path
-refuses a budget whose ``max_trade_fraction`` exceeds ``max_token_fraction``
-or whose open-position cap exceeds 3. Live mode is not a caller of this module.
+refuses a budget whose ``max_trade_fraction`` exceeds ``max_token_fraction``.
+The open-position cap is ``budget.max_open_positions``. Live mode is not a
+caller of this module.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
@@ -29,10 +31,11 @@ from pumpgrok.tools.exec.place import PlaceIn
 from pumpgrok.tools.exec.quote import QuoteIn
 from pumpgrok.tools.exec.simulate import SimulateIn
 
+logger = logging.getLogger(__name__)
+
 #: Wrapped SOL mint. Quote input only; the fill is the curve, not this label.
 WSOL_MINT = "So11111111111111111111111111111111111111112"
 UNKNOWN_RESULT = "UNKNOWN RESULT - reconcile by signature"
-MAX_OPEN_POSITIONS = 3
 TAKE_PROFIT_PARTIAL_NUM = 1
 TAKE_PROFIT_PARTIAL_DEN = 2
 _VIRTUAL_STEP_S = 0.05
@@ -66,11 +69,9 @@ class ExitPlan:
 
 
 def assert_paper_budget(budget: RiskBudget) -> None:
-    """Refuse a budget that can size a trade above its token cap or past 3 positions."""
+    """Refuse a budget that can size one trade above its token cap."""
     if budget.max_trade_fraction > budget.max_token_fraction:
         raise PaperPathError("risk_limits", "max_trade_fraction exceeds max_token_fraction")
-    if budget.max_open_positions > MAX_OPEN_POSITIONS:
-        raise PaperPathError("risk_limits", "max_open_positions exceeds 3")
 
 
 def sell_units(open_units: int, reason: str) -> int:
@@ -86,7 +87,8 @@ def sell_units(open_units: int, reason: str) -> int:
 
 
 def position_cap(budget: RiskBudget) -> int:
-    return min(int(budget.max_open_positions), MAX_OPEN_POSITIONS)
+    """How many open positions this budget allows. The number comes from config."""
+    return int(budget.max_open_positions)
 
 
 def open_position_count(store: LedgerStore, clock: Clock, budget: RiskBudget) -> int:
@@ -445,6 +447,11 @@ def _order_exists(store: LedgerStore, ticket_id: str, side: str) -> bool:
     return False
 
 
+def ledger_state(store: LedgerStore, clock: Clock, budget: RiskBudget) -> Any:
+    """Fold the ledger at ``clock`` with this budget's paper equity."""
+    return _fold(store, clock, budget)
+
+
 def _fold(store: LedgerStore, clock: Clock, budget: RiskBudget) -> Any:
     meta = store.get_meta("initial_equity_lamports")
     initial = int(meta) if meta is not None else budget.paper_equity_lamports
@@ -467,7 +474,8 @@ async def _step(clock: Clock, tool: ToolFn, payload: Any) -> dict[str, Any] | No
     """Run one read tool. A failure here is not a send."""
     try:
         return _dump(await _settle(clock, tool(payload)))
-    except Exception:
+    except Exception as exc:
+        logger.warning("paper read step failed error=%s", type(exc).__name__)
         return None
 
 
@@ -475,7 +483,8 @@ async def _once(clock: Clock, tool: ToolFn, payload: Any) -> dict[str, Any]:
     """Call the place tool one time. Any failure is an unknown send, not a retry."""
     try:
         return _dump(await _settle(clock, tool(payload)))
-    except Exception:
+    except Exception as exc:
+        logger.warning("paper place failed error=%s", type(exc).__name__)
         return {"status": "unknown", "reason": UNKNOWN_RESULT}
 
 
