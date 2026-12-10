@@ -448,6 +448,14 @@ def _resume(target: str, by: str, settings: Settings) -> int:
 
 
 def _state(args: argparse.Namespace, settings: Settings) -> int:
+    if args.cmd == "ledger-rotate":
+        from pumpgrok.cli.ledger_rotate import ledger_rotate_verb  # noqa: PLC0415
+
+        return ledger_rotate_verb(args, settings)
+    return _state_desk(args, settings)
+
+
+def _state_desk(args: argparse.Namespace, settings: Settings) -> int:
     verb = f"state {args.cmd}"
     if args.cmd == "resume":
         # Human-only (R22): the supervisor folds the note in 04-08. The

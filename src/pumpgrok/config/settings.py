@@ -131,8 +131,11 @@ FORBIDDEN_SUBSTRINGS = (
     "KEYPAIR",
 )
 
-# The one env name allowed to contain a forbidden substring.
+# Replay seed is a number, not a key. Sandbox markers are host flags, not keys.
 EXEMPT_ENV_NAMES = frozenset({"PUMPGROK_REPLAY__SEED"})
+_SANDBOX_PREFIX = "SAND_BOX_"
+_SANDBOX_EXACT = "SAND_BOX_USER_DATA_DRIVE_SEEDED_FROM_SNAPSHOT"
+_BOOL_MARKERS = frozenset({"0", "1", "true", "false", "yes", "no"})
 
 # Declared setting paths that must never be set via env: mode flows only
 # through init kwargs (CLI --mode), top-level PUMPGROK_MODE, or TOML.
@@ -435,11 +438,29 @@ def allowed_env_names() -> set[str]:
     return names
 
 
+def _sandbox_marker_exempt(name: str, value: str) -> bool:
+    """True for a sandbox flag whose value is a boolean or a short marker.
+
+    ``SAND_BOX_USER_DATA_DRIVE_SEEDED_FROM_SNAPSHOT`` is the host marker. Other
+    ``SAND_BOX_`` names are exempt only when the value is that same shape. A
+    long value or a seed phrase is still refused. The value is never returned.
+    """
+    upper = name.upper()
+    if upper != _SANDBOX_EXACT and not upper.startswith(_SANDBOX_PREFIX):
+        return False
+    text = value.strip()
+    if text.lower() in _BOOL_MARKERS:
+        return True
+    if not text or len(text) > 32 or any(char.isspace() for char in text):
+        return False
+    return all(char.isalnum() or char in "-_." for char in text)
+
+
 def refuse_forbidden_env(environ: Mapping[str, str]) -> list[str]:
     """Report env names (never values) carrying forbidden substrings."""
     bad: list[str] = []
-    for name in environ:
-        if name.upper() in EXEMPT_ENV_NAMES:
+    for name, value in environ.items():
+        if name.upper() in EXEMPT_ENV_NAMES or _sandbox_marker_exempt(name, value):
             continue
         if any(fragment in name.upper() for fragment in FORBIDDEN_SUBSTRINGS):
             bad.append(f"forbidden environment variable name: {name}")

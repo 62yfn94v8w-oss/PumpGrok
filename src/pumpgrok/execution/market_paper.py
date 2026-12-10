@@ -30,10 +30,10 @@ from pumpgrok.core.ids import mint_approval_id
 from pumpgrok.core.risk_budget import RiskBudget
 from pumpgrok.engine.exits import exit_signal
 from pumpgrok.engine.models import PRICE_SCALE, ExitPosition
-from pumpgrok.execution.live_quotes import (
-    LiveMark,
-    LiveQuoteBook,
-    LiveQuoteError,
+from pumpgrok.execution.market_quotes import (
+    MarketMark,
+    MarketQuoteBook,
+    MarketQuoteError,
     enforce_buy,
     enforce_mark,
     enforce_sell,
@@ -45,6 +45,7 @@ from pumpgrok.execution.paper_roundtrip import (
     position_cap,
     sell_units,
 )
+from pumpgrok.ledger.equity import equity_mismatch
 from pumpgrok.ledger.reducer import position_value_lamports
 from pumpgrok.ledger.store import LedgerStore
 from pumpgrok.replay.clock import Clock, format_ts_utc, parse_ts_utc
@@ -55,16 +56,38 @@ _RISK = "bot-02-risk"
 _AUTO = "auto/paper"
 
 
-def auto_size_lamports(budget: RiskBudget) -> int:
-    """Lamports at ``max_trade_fraction`` of paper equity, never above the token cap."""
+def auto_size_lamports(budget: RiskBudget, equity_lamports: int) -> int:
+    """Lamports at ``max_trade_fraction`` of the ledger equity, capped by the token fraction.
+
+    ``equity_lamports`` is the ledger genesis. Config supplies the fractions.
+    Drawdown and the daily-loss halt fold the same genesis.
+    """
     assert_paper_budget(budget)
-    equity = Decimal(budget.paper_equity_lamports)
+    if equity_lamports <= 0:
+        raise PaperPathError("equity_mismatch", "ledger paper equity is missing")
+    equity = Decimal(equity_lamports)
     trade = int((equity * budget.max_trade_fraction).to_integral_value(rounding=ROUND_DOWN))
     token = int((equity * budget.max_token_fraction).to_integral_value(rounding=ROUND_DOWN))
     size = min(trade, token)
     if size <= 0:
         raise PaperPathError("size_too_small", "configured trade size is zero")
     return size
+
+
+def require_matching_equity(store: LedgerStore, budget: RiskBudget) -> int:
+    """Ledger genesis. Refuse when it disagrees with config ``paper_equity_sol``.
+
+    No genesis row yet is not a mismatch: the first write stamps the configured
+    equity. After that the row is the one base and is never overwritten.
+    """
+    raw = store.get_meta("initial_equity_lamports")
+    genesis = int(raw) if raw is not None else None
+    conflict = equity_mismatch(budget, genesis)
+    if conflict is not None:
+        raise PaperPathError("equity_mismatch", conflict)
+    if genesis is None:
+        return budget.paper_equity_lamports
+    return genesis
 
 
 def require_auto_paper(settings: Settings) -> None:
@@ -108,46 +131,64 @@ def record_risk_verdict(
 
 async def run_auto_entry(
     *,
-    book: LiveQuoteBook,
+    book: MarketQuoteBook,
     store: LedgerStore,
     settings: Settings,
     clock: Clock,
     ticket_id: str,
     decision_id: str,
     correlation_id: str,
+    seat: str = _SNIPER,
 ) -> dict[str, Any]:
-    """One system approval and one paper buy after a fresh CLEAR. Never a second buy."""
+    """One fresh approval and one paper buy after the latest CLEAR.
+
+    Every attempt mints a new approval at the current ledger size and voids
+    older unconsumed auto buys for this ticket. ``seat`` is the caller. The
+    approval's ``approved_by`` stays ``risk_engine``: RISK's CLEAR authorises it.
+    """
     require_auto_paper(settings)
     assert_paper_budget(settings.risk)
+    equity = require_matching_equity(store, settings.risk)
     _guard_entry(ledger_state(store, clock, settings.risk), settings.risk)
     if _order_exists(store, ticket_id, "buy"):
         raise PaperPathError("already_placed", "this ticket already has a buy")
     mint = _ticket_mint(store, ticket_id)
     verdict = latest_verdict(store, ticket_id, mint)
     if verdict is None:
-        _refuse_note(store, clock, ticket_id, correlation_id, "no RISK verdict for this ticket")
+        _refuse_note(
+            store, clock, ticket_id, correlation_id, "no RISK verdict for this ticket", seat=seat
+        )
         raise PaperPathError("risk_clear_missing", "no RISK verdict for this ticket")
     word, cleared = verdict
     if word != "CLEAR":
         _refuse_note(
-            store, clock, ticket_id, correlation_id, f"RISK verdict={word} does not auto-place"
+            store,
+            clock,
+            ticket_id,
+            correlation_id,
+            f"RISK verdict={word} does not auto-place",
+            seat=seat,
         )
         raise PaperPathError("verdict", f"RISK {word} does not auto-place")
     age = clock.now() - cleared
     if age < 0 or age > RISK_CLEAR_FRESHNESS_S:
-        _refuse_note(store, clock, ticket_id, correlation_id, "RISK CLEAR is outside 300s")
-        raise PaperPathError("approval_expired", "RISK CLEAR is outside the 300s freshness window")
-    approval = _existing_auto(store, ticket_id, "buy")
-    if approval is None:
-        approval = _record_auto_buy(
-            store,
-            clock,
-            ticket_id=ticket_id,
-            mint=mint,
-            size_lamports=auto_size_lamports(settings.risk),
-            slippage_bps=settings.paper.max_slippage_bps,
-            correlation_id=correlation_id,
+        _refuse_note(
+            store, clock, ticket_id, correlation_id, "RISK CLEAR is outside 300s", seat=seat
         )
+        raise PaperPathError("approval_expired", "RISK CLEAR is outside the 300s freshness window")
+    size = auto_size_lamports(settings.risk, equity)
+    _supersede_auto(store, clock, ticket_id, "buy", seat=seat, correlation_id=correlation_id)
+    approval = _record_auto_buy(
+        store,
+        clock,
+        ticket_id=ticket_id,
+        mint=mint,
+        size_lamports=size,
+        slippage_bps=settings.paper.max_slippage_bps,
+        correlation_id=correlation_id,
+        seat=seat,
+        clear_at=cleared,
+    )
     if approval.size_lamports is None or approval.max_slippage_bps is None:
         raise PaperPathError("approval_mismatch", "auto buy approval is missing size or slippage")
     size = approval.size_lamports
@@ -161,8 +202,8 @@ async def run_auto_entry(
             now=clock.now(),
             liquidity_multiple=settings.risk.liquidity_floor_multiple,
         )
-    except LiveQuoteError as exc:
-        _refuse_note(store, clock, ticket_id, correlation_id, str(exc))
+    except MarketQuoteError as exc:
+        _refuse_note(store, clock, ticket_id, correlation_id, str(exc), seat=seat)
         raise PaperPathError(exc.code, str(exc)) from exc
     return _commit_buy(
         store,
@@ -174,12 +215,13 @@ async def run_auto_entry(
         decision_id=decision_id,
         correlation_id=correlation_id,
         auto=True,
+        seat=seat,
     )
 
 
-async def place_live_buy(
+async def place_market_buy(
     *,
-    book: LiveQuoteBook,
+    book: MarketQuoteBook,
     store: LedgerStore,
     settings: Settings,
     clock: Clock,
@@ -208,7 +250,7 @@ async def place_live_buy(
             now=clock.now(),
             liquidity_multiple=settings.risk.liquidity_floor_multiple,
         )
-    except LiveQuoteError as exc:
+    except MarketQuoteError as exc:
         raise PaperPathError(exc.code, str(exc)) from exc
     return _commit_buy(
         store,
@@ -223,9 +265,9 @@ async def place_live_buy(
     )
 
 
-async def plan_live(
+async def plan_market(
     *,
-    book: LiveQuoteBook,
+    book: MarketQuoteBook,
     store: LedgerStore,
     settings: Settings,
     clock: Clock,
@@ -239,7 +281,7 @@ async def plan_live(
     try:
         mark = await book.mark(held.mint, clock.now())
         enforce_mark(mark, now=clock.now())
-    except LiveQuoteError as exc:
+    except MarketQuoteError as exc:
         raise PaperPathError(exc.code, str(exc)) from exc
     signal = _signal(held, mark, settings, clock.now())
     if signal is None:
@@ -256,9 +298,9 @@ async def plan_live(
     }
 
 
-async def place_live_sell(
+async def place_market_sell(
     *,
-    book: LiveQuoteBook,
+    book: MarketQuoteBook,
     store: LedgerStore,
     settings: Settings,
     clock: Clock,
@@ -286,7 +328,7 @@ async def place_live_sell(
             slippage_bps=approval.max_slippage_bps,
             now=clock.now(),
         )
-    except LiveQuoteError as exc:
+    except MarketQuoteError as exc:
         raise PaperPathError(exc.code, str(exc)) from exc
     return _commit_sell(
         store,
@@ -305,7 +347,7 @@ async def place_live_sell(
 
 async def monitor_once(  # noqa: PLR0911
     *,
-    book: LiveQuoteBook,
+    book: MarketQuoteBook,
     store: LedgerStore,
     settings: Settings,
     clock: Clock,
@@ -327,7 +369,7 @@ async def monitor_once(  # noqa: PLR0911
     try:
         mark = await book.mark(held.mint, clock.now())
         enforce_mark(mark, now=clock.now())
-    except LiveQuoteError as exc:
+    except MarketQuoteError as exc:
         _refuse_note(store, clock, ticket_id, correlation_id, str(exc))
         return {
             "ok": False,
@@ -406,7 +448,7 @@ async def monitor_once(  # noqa: PLR0911
             slippage_bps=settings.paper.max_slippage_bps,
             now=clock.now(),
         )
-    except LiveQuoteError as exc:
+    except MarketQuoteError as exc:
         _refuse_note(store, clock, ticket_id, correlation_id, str(exc))
         return {
             "ok": False,
@@ -435,7 +477,7 @@ async def monitor_once(  # noqa: PLR0911
 
 async def monitor_loop(
     *,
-    book: LiveQuoteBook,
+    book: MarketQuoteBook,
     store: LedgerStore,
     settings: Settings,
     clock: Clock,
@@ -487,9 +529,7 @@ def latest_verdict(store: LedgerStore, ticket_id: str, mint: str) -> tuple[str, 
 def _auto_on(settings: Settings) -> bool:
     if not settings.paper.auto_approve:
         return False
-    return (
-        paper_auto_refusal(settings.effective_mode, settings.paper.engagement, True) is None
-    )
+    return paper_auto_refusal(settings.effective_mode, settings.paper.engagement, True) is None
 
 
 def _commit_buy(
@@ -498,11 +538,12 @@ def _commit_buy(
     budget: RiskBudget,
     *,
     approval: ApprovalRecord,
-    mark: LiveMark,
+    mark: MarketMark,
     ticket_id: str,
     decision_id: str,
     correlation_id: str,
     auto: bool,
+    seat: str = _SNIPER,
 ) -> dict[str, Any]:
     state = ledger_state(store, clock, budget)
     _guard_entry(state, budget)
@@ -534,7 +575,7 @@ def _commit_buy(
             token_units=0,
             mark=mark,
             approval=approval,
-            seat=_SNIPER,
+            seat=seat,
         ),
         _fill_row(
             now,
@@ -572,7 +613,7 @@ def _commit_buy(
             now,
             correlation_id,
             f"journal|buy|{ticket_id}|{decision_id}",
-            _SNIPER,
+            seat,
             text,
             ticket_id,
         ),
@@ -596,7 +637,7 @@ def _commit_sell(
     settings: Settings,
     *,
     approval: ApprovalRecord,
-    mark: LiveMark,
+    mark: MarketMark,
     ticket_id: str,
     decision_id: str,
     correlation_id: str,
@@ -728,7 +769,7 @@ def _equity(state: Any) -> int:
     )
 
 
-def _signal(held: Any, mark: LiveMark, settings: Settings, now: float) -> Any:
+def _signal(held: Any, mark: MarketMark, settings: Settings, now: float) -> Any:
     entry = _scaled(Decimal(held.price_entry))
     peak = _scaled(Decimal(held.price_peak))
     price = _scaled(mark.price_lamports_per_base)
@@ -790,6 +831,8 @@ def _record_auto_buy(
     size_lamports: int,
     slippage_bps: int,
     correlation_id: str,
+    seat: str,
+    clear_at: float,
 ) -> ApprovalRecord:
     now = datetime.fromtimestamp(clock.now(), UTC)
     approval = ApprovalRecord(
@@ -802,11 +845,12 @@ def _record_auto_buy(
         approved_by="risk_engine",
         raw_message=(
             f"{_AUTO} buy ticket={ticket_id} mint={mint} "
-            f"size_lamports={size_lamports} slippage_bps={slippage_bps}"
+            f"size_lamports={size_lamports} slippage_bps={slippage_bps} "
+            f"clear_at={format_ts_utc(clear_at)}"
         ),
         at=now,
     )
-    _write_approval(store, approval, format_ts_utc(clock.now()), correlation_id, _RISK)
+    _write_approval(store, approval, format_ts_utc(clock.now()), correlation_id, seat)
     return approval
 
 
@@ -841,12 +885,46 @@ def _record_auto_sell(
     return approval
 
 
-def _existing_auto(store: LedgerStore, ticket_id: str, side: str) -> ApprovalRecord | None:
+def _supersede_auto(
+    store: LedgerStore,
+    clock: Clock,
+    ticket_id: str,
+    side: str,
+    *,
+    seat: str,
+    correlation_id: str,
+) -> None:
+    """Void unconsumed auto approvals for this ticket and side.
+
+    The consumed row is the void. The journal note names the caller and the
+    approval that a fresh attempt replaced.
+    """
     needle = f"{_AUTO} {side} "
-    for record in _unconsumed_auto(store):
-        if record.ticket_id == ticket_id and record.raw_message.startswith(needle):
-            return record
-    return None
+    stale = [
+        record
+        for record in _unconsumed_auto(store)
+        if record.ticket_id == ticket_id and record.raw_message.startswith(needle)
+    ]
+    if not stale:
+        return
+    now = format_ts_utc(clock.now())
+    rows: list[dict[str, Any]] = []
+    for record in stale:
+        rows.append(_consume_row(now, correlation_id, record))
+        rows.append(
+            _note_row(
+                now,
+                correlation_id,
+                f"journal|supersede|{record.id}",
+                seat,
+                (
+                    f"{_AUTO} superseded approval={record.id} ticket={ticket_id} "
+                    f"side={side} reason=fresh attempt"
+                ),
+                ticket_id,
+            )
+        )
+    _append(store, rows)
 
 
 def _unconsumed_auto(store: LedgerStore) -> list[ApprovalRecord]:
@@ -918,7 +996,7 @@ def _write_mark(  # noqa: PLR0917
     clock: Clock,
     budget: RiskBudget,
     mint: str,
-    mark: LiveMark,
+    mark: MarketMark,
     correlation_id: str,
 ) -> None:
     state = ledger_state(store, clock, budget)
@@ -996,7 +1074,7 @@ def _order_row(
     slippage_bps: int,
     size_lamports: int,
     token_units: int,
-    mark: LiveMark,
+    mark: MarketMark,
     approval: ApprovalRecord,
     seat: str,
 ) -> dict[str, Any]:
@@ -1047,7 +1125,7 @@ def _fill_row(
     filled_units: int,
     price: Decimal,
     cash_delta: int,
-    mark: LiveMark,
+    mark: MarketMark,
 ) -> dict[str, Any]:
     mid = mark.price_lamports_per_base
     slipped = 0
@@ -1139,7 +1217,13 @@ def _note(
 
 
 def _refuse_note(
-    store: LedgerStore, clock: Clock, ticket_id: str, correlation_id: str, reason: str
+    store: LedgerStore,
+    clock: Clock,
+    ticket_id: str,
+    correlation_id: str,
+    reason: str,
+    *,
+    seat: str = _EXIT,
 ) -> None:
     now = clock.now()
     _note(
@@ -1147,7 +1231,7 @@ def _refuse_note(
         ts_utc=format_ts_utc(now),
         correlation_id=correlation_id,
         idempotency_key=f"journal|refuse|{ticket_id}|{int(now * 1000)}",
-        seat=_RISK,
+        seat=seat,
         note_kind="note",
         text=f"{_AUTO} refused ticket={ticket_id} reason={reason}",
         refs=[ticket_id],

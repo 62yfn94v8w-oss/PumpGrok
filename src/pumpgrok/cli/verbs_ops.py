@@ -40,6 +40,7 @@ from pumpgrok.doctor import (
     installed_job_findings,
     inventory_json,
 )
+from pumpgrok.ledger.equity import equity_conflict
 from pumpgrok.ledger.paths import PAPER_LEDGER_PATH
 from pumpgrok.ledger.store import LedgerStore
 from pumpgrok.replay.clock import WallClock
@@ -58,12 +59,20 @@ def _doctor_verb(args: argparse.Namespace, settings: Settings) -> int:
         problems = event_mode_problems(installed_job_findings())
         if problems:
             raise ConfigError(problems)
+    conflict = equity_conflict(settings.risk)
     if not args.json:
-        _say(sys.stdout, *doctor_report(settings, wake_mode=wake_mode))
-        return EXIT_OK
+        _say(
+            sys.stdout,
+            *doctor_report(settings, wake_mode=wake_mode, equity_conflict=conflict),
+        )
+        if conflict:
+            _say(sys.stderr, conflict)
+        return EXIT_CONFIG if conflict else EXIT_OK
     records = input_inventory(settings, settings.effective_mode)
     _say(sys.stdout, inventory_json(records))
-    return EXIT_CONFIG if failing_inputs(records) else EXIT_OK
+    if conflict:
+        _say(sys.stderr, conflict)
+    return EXIT_CONFIG if failing_inputs(records) or conflict else EXIT_OK
 
 
 def _live_serve(args: argparse.Namespace, settings: Settings) -> int:

@@ -1,4 +1,6 @@
-# Operator overlay for the aggressive paper desk. Point PUMPGROK_CONFIG here.
+# Operator file for the aggressive paper desk. Point PUMPGROK_CONFIG here.
+# It is not a profile: profiles stay the four files in config/overlays/.
+# The repo root has no config/ directory.
 # Risk and exit numbers live in this file. The code reads them; it does not
 # hardcode a position cap or an exit percent. Auto-approval stays off until
 # the operator sets paper.auto_approve = true. Mode and engagement must both

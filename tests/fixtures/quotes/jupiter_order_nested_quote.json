@@ -1,0 +1,13 @@
+{
+  "requestId": "outer-order-id",
+  "quote": {
+    "inAmount": 1000000,
+    "outAmount": 500000000,
+    "priceImpact": 1.87,
+    "routePlan": [
+      {"swapInfo": {"label": "Pump.fun Amm"}, "percent": 40},
+      {"label": "Meteora DLMM", "percent": 30},
+      {"swapInfo": {"name": "Meteora DLMM"}, "percent": 30}
+    ]
+  }
+}

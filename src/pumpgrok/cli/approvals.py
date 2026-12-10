@@ -20,7 +20,7 @@ import httpx
 
 from pumpgrok.cli.codes import EXIT_CONFIG, EXIT_LIVE, EXIT_OK
 from pumpgrok.cli.errors import UsageError, _say
-from pumpgrok.cli.paper_cycle import build_live_book
+from pumpgrok.cli.paper_cycle import build_market_book
 from pumpgrok.config.settings import Settings
 from pumpgrok.core.approval_gate import (
     ApprovalError,
@@ -34,7 +34,7 @@ from pumpgrok.core.desk_phrase import (
     parse_desk_phrase,
 )
 from pumpgrok.core.ids import mint_approval_id
-from pumpgrok.execution.live_quotes import LiveQuoteError
+from pumpgrok.execution.market_quotes import MarketQuoteError
 from pumpgrok.ledger import operator_choices as oc
 from pumpgrok.ledger.paths import PAPER_LEDGER_PATH
 from pumpgrok.ledger.store import LedgerStore
@@ -67,7 +67,7 @@ def _resolve_rate(args: argparse.Namespace, settings: Settings) -> Decimal | Non
         return rate
     try:
         return asyncio.run(_fetch_sol_usd(settings))
-    except LiveQuoteError as exc:
+    except MarketQuoteError as exc:
         raise UsageError(
             "SOL/USD quote missing; pass --sol-usd or retry when the quote is live"
         ) from exc
@@ -77,7 +77,7 @@ async def _fetch_sol_usd(settings: Settings) -> Decimal:
     clock = WallClock()
     client = httpx.AsyncClient()
     try:
-        book = build_live_book(settings, client, clock)
+        book = build_market_book(settings, client, clock)
         return await book.sol_usd(clock.now())
     finally:
         await client.aclose()

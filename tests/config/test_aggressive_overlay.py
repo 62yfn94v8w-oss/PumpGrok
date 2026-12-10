@@ -13,7 +13,7 @@ from pumpgrok.config.sections.paper import PaperSettings, paper_auto_refusal
 from pumpgrok.config.settings import ConfigError, Settings, load_settings
 
 ROOT = Path(__file__).resolve().parents[2]
-OVERLAY = ROOT / "config" / "aggressive-paper.toml"
+OVERLAY = ROOT / "src" / "pumpgrok" / "config" / "operators" / "aggressive-paper.toml"
 
 
 @pytest.fixture

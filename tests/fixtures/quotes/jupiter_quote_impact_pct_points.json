@@ -1,0 +1,6 @@
+{
+  "inAmount": "1000000",
+  "outAmount": "500000000",
+  "priceImpactPct": "1.87",
+  "requestId": "impact-pct-as-points"
+}

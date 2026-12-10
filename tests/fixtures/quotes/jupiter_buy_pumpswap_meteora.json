@@ -1,0 +1,43 @@
+{
+  "inputMint": "So11111111111111111111111111111111111111112",
+  "outputMint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+  "inAmount": "1000000",
+  "outAmount": "982164",
+  "otherAmountThreshold": "960000",
+  "swapMode": "ExactIn",
+  "slippageBps": 300,
+  "priceImpactPct": "0.0187",
+  "requestId": "buy-pumpswap-meteora",
+  "routePlan": [
+    {
+      "swapInfo": {
+        "label": "Pump.fun Amm",
+        "inputMint": "So11111111111111111111111111111111111111112",
+        "outputMint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+        "inAmount": "1000000",
+        "outAmount": "400000"
+      },
+      "percent": 100
+    },
+    {
+      "swapInfo": {
+        "label": "Meteora DLMM",
+        "inputMint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+        "outputMint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+        "inAmount": "400000",
+        "outAmount": "700000"
+      },
+      "percent": 100
+    },
+    {
+      "swapInfo": {
+        "label": "Meteora DLMM",
+        "inputMint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+        "outputMint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+        "inAmount": "700000",
+        "outAmount": "982164"
+      },
+      "percent": 100
+    }
+  ]
+}

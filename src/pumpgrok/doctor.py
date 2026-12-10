@@ -410,7 +410,9 @@ def clock_sync_line(probe: Callable[[], bool | None] | None = None) -> str:
     return "info  clock-sync (unknown: timedatectl unavailable)"
 
 
-def doctor_report(settings: Settings, *, wake_mode: str | None = None) -> list[str]:
+def doctor_report(
+    settings: Settings, *, wake_mode: str | None = None, equity_conflict: str | None = None
+) -> list[str]:
     """Lines for stdout: mode, subsystem lines, ONB-08, Hermes jobs, clock, probes, summary.
 
     Raises ConfigError when the resolved wake mode is event and a superseded Hermes job is
@@ -444,7 +446,12 @@ def doctor_report(settings: Settings, *, wake_mode: str | None = None) -> list[s
         lines.append("warn  /metrics (not served: health.port=0, only `run --serve` binds a port)")
     else:
         lines.extend(probe.line() for probe in probe_served_endpoints(port))
-    lines.append(f"doctor: {present} present, {absent} not-yet-implemented (warnings), exit 0")
+    if equity_conflict:
+        lines.append(f"fail  paper-equity ({equity_conflict})")
+    exit_code = 1 if equity_conflict else 0
+    lines.append(
+        f"doctor: {present} present, {absent} not-yet-implemented (warnings), exit {exit_code}"
+    )
     return lines
 
 
