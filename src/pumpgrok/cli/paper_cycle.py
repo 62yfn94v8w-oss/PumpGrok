@@ -26,15 +26,15 @@ from pumpgrok.core.ids import CorrelationId, IdFactory, bind_correlation
 from pumpgrok.core.side_effect import SideEffect
 from pumpgrok.core.tool import Tool
 from pumpgrok.execution import VerifiedReplay, verify_replay
-from pumpgrok.execution.live_paper import (
+from pumpgrok.execution.market_paper import (
     monitor_loop,
-    place_live_buy,
-    place_live_sell,
-    plan_live,
+    place_market_buy,
+    place_market_sell,
+    plan_market,
     record_risk_verdict,
     run_auto_entry,
 )
-from pumpgrok.execution.live_quotes import HttpQuoteBook, LiveQuoteBook, LiveQuoteError
+from pumpgrok.execution.market_quotes import HttpQuoteBook, MarketQuoteBook, MarketQuoteError
 from pumpgrok.execution.paper_roundtrip import (
     UNKNOWN_RESULT,
     PaperPathError,
@@ -96,7 +96,7 @@ async def _tools(
     return quote, simulate, place, client, replay
 
 
-def build_live_book(settings: Settings, client: httpx.AsyncClient, clock: Clock) -> HttpQuoteBook:
+def build_market_book(settings: Settings, client: httpx.AsyncClient, clock: Clock) -> HttpQuoteBook:
     """Public quote book. Tests replace this. A configured RPC pool is used for reads."""
     return HttpQuoteBook(
         client,
@@ -161,7 +161,7 @@ def exit_verb(args: argparse.Namespace, settings: Settings, *, clock: Clock | No
     if args.cmd == "monitor":
         return _exit_monitor(args, settings, active)
     if args.cmd == "plan" and getattr(args, "live", False):
-        return _exit_plan_live(args, settings, active)
+        return _exit_plan_market(args, settings, active)
     if args.cmd == "plan":
         return _exit_plan(args, settings, active)
     if getattr(args, "live", False):
@@ -309,7 +309,7 @@ def _sniper_live(args: argparse.Namespace, settings: Settings, clock: Clock) -> 
                 mint=_approval_mint(store, args.ticket, "human_buy"),
                 now_epoch=clock.now(),
             )
-            return await place_live_buy(
+            return await place_market_buy(
                 book=book,
                 store=store,
                 settings=settings,
@@ -326,12 +326,12 @@ def _sniper_live(args: argparse.Namespace, settings: Settings, clock: Clock) -> 
     return _run_live(run())
 
 
-def _exit_plan_live(args: argparse.Namespace, settings: Settings, clock: Clock) -> int:
+def _exit_plan_market(args: argparse.Namespace, settings: Settings, clock: Clock) -> int:
     async def run() -> dict[str, object] | None:
         book, client = _open_book(settings, clock)
         store = LedgerStore(str(PAPER_LEDGER_PATH))
         try:
-            return await plan_live(
+            return await plan_market(
                 book=book,
                 store=store,
                 settings=settings,
@@ -344,7 +344,7 @@ def _exit_plan_live(args: argparse.Namespace, settings: Settings, clock: Clock) 
 
     try:
         plan = asyncio.run(run())
-    except (ApprovalError, PaperPathError, LiveQuoteError) as exc:
+    except (ApprovalError, PaperPathError, MarketQuoteError) as exc:
         _say(sys.stderr, str(exc))
         return EXIT_CONFIG
     if plan is None or plan.get("status") == "hold":
@@ -361,7 +361,7 @@ def _exit_place_live(args: argparse.Namespace, settings: Settings, clock: Clock)
         ids = IdFactory(clock, make_rng(settings.replay.seed))
         try:
             ensure_paper_genesis(store, settings.risk)
-            plan = await plan_live(
+            plan = await plan_market(
                 book=book, store=store, settings=settings, clock=clock, ticket_id=args.ticket
             )
             if plan is None or plan.get("status") == "hold":
@@ -379,7 +379,7 @@ def _exit_place_live(args: argparse.Namespace, settings: Settings, clock: Clock)
                 mint=str(plan["mint"]),
                 now_epoch=clock.now(),
             )
-            return await place_live_sell(
+            return await place_market_sell(
                 book=book,
                 store=store,
                 settings=settings,
@@ -422,15 +422,15 @@ def _exit_monitor(args: argparse.Namespace, settings: Settings, clock: Clock) ->
     return _run_live(run())
 
 
-def _open_book(settings: Settings, clock: Clock) -> tuple[LiveQuoteBook, httpx.AsyncClient]:
+def _open_book(settings: Settings, clock: Clock) -> tuple[MarketQuoteBook, httpx.AsyncClient]:
     client = httpx.AsyncClient()
-    return build_live_book(settings, client, clock), client
+    return build_market_book(settings, client, clock), client
 
 
 def _run_live(awaitable: Any) -> int:
     try:
         result = asyncio.run(awaitable)
-    except (ApprovalError, PaperPathError, LiveQuoteError) as exc:
+    except (ApprovalError, PaperPathError, MarketQuoteError) as exc:
         _say(sys.stderr, str(exc))
         return EXIT_CONFIG
     return _print(result)

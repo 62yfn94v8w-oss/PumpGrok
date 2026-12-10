@@ -3,7 +3,8 @@
 Any env var or TOML key whose name contains ``PRIVATE_KEY``,
 ``SECRET_KEY``, ``SEED``, ``MNEMONIC``, ``PHANTOM``, ``WALLET_SECRET``
 or ``KEYPAIR`` aborts startup with exit 1 naming the key; the value is
-never printed. ``PUMPGROK_REPLAY__SEED`` is the one exemption.
+never printed. ``PUMPGROK_REPLAY__SEED`` stays exempt, and a ``SAND_BOX_``
+name is exempt only when its value is a boolean or a short marker.
 """
 
 from __future__ import annotations
@@ -57,6 +58,38 @@ def test_forbidden_key_names_abort_startup(
 
 
 def test_replay_seed_stays_exempt(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """INV-C-08: PUMPGROK_REPLAY__SEED is the one exemption."""
+    """INV-C-08: PUMPGROK_REPLAY__SEED stays exempt. It is a number, not a key."""
     monkeypatch.setenv("PUMPGROK_REPLAY__SEED", "7")
     assert load_settings().replay.seed == 7
+
+
+def test_sandbox_seeded_marker_does_not_abort(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host sandbox flag whose name contains SEED is not key material."""
+    monkeypatch.setenv("SAND_BOX_USER_DATA_DRIVE_SEEDED_FROM_SNAPSHOT", "true")
+    monkeypatch.setenv("SAND_BOX_DRIVE_SEEDED", "1")
+    assert load_settings().effective_mode == "paper"
+
+
+def test_sandbox_prefix_rejects_a_phrase(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SAND_BOX_ does not exempt a value that is not a short marker."""
+    planted = "abandon abandon abandon abandon abandon abandon"
+    monkeypatch.setenv("SAND_BOX_WALLET_SEED", planted)
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+    message = str(excinfo.value)
+    assert "SAND_BOX_WALLET_SEED" in message
+    assert planted not in message
+
+
+def test_sandbox_exact_name_rejects_a_long_blob(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planted = "A" * 80
+    monkeypatch.setenv("SAND_BOX_USER_DATA_DRIVE_SEEDED_FROM_SNAPSHOT", planted)
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+    message = str(excinfo.value)
+    assert "SAND_BOX_USER_DATA_DRIVE_SEEDED_FROM_SNAPSHOT" in message
+    assert planted not in message

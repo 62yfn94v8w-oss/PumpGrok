@@ -31,6 +31,8 @@ VERDICT_WORDS = ("CLEAR", "CONDITIONAL", "KILL", "BLIND")
 def risk_verdict_text(verdict: str, mint: str, ticket_id: str) -> str:
     """The ledger line ``approval`` and auto-paper match exactly."""
     return f"RISK verdict={verdict} mint={mint} ticket={ticket_id}"
+
+
 Kind = Literal["human_buy", "human_sell"]
 
 

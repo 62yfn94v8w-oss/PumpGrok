@@ -131,9 +131,7 @@ def _add_risk_chief_rug(verbs: _VerbsAction, mode_option: _Parser) -> None:
     risk_cmd = risk.add_subparsers(dest="cmd", required=True, metavar="RISK")
     risk_audit = risk_cmd.add_parser("audit", help="audit open leads")
     risk_audit.add_argument("--pending", action="store_true", help="audit pending leads only")
-    risk_verdict = risk_cmd.add_parser(
-        "verdict", help="record a RISK verdict on the paper ledger"
-    )
+    risk_verdict = risk_cmd.add_parser("verdict", help="record a RISK verdict on the paper ledger")
     risk_verdict.add_argument(
         "--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN"
     )
@@ -189,6 +187,18 @@ def _add_state(verbs: _VerbsAction, mode_option: _Parser) -> None:
     state_resume = state_cmd.add_parser("resume", help="resume a seat from observe-only")
     state_resume.add_argument("--seat", required=True, help="seat to resume")
     state_resume.add_argument("--by", required=True, help="human resuming the seat")
+    state_rotate = state_cmd.add_parser(
+        "ledger-rotate",
+        help="archive the paper ledger and start a fresh genesis (interactive, paper only)",
+    )
+    state_rotate.add_argument(
+        "--equity-sol",
+        required=True,
+        dest="equity_sol",
+        help="genesis equity in SOL, matching [risk] paper_equity_sol",
+    )
+    state_rotate.add_argument("--by", required=True, help="operator identity, human:<name>")
+    state_rotate.add_argument("--seat", required=True, help="must be desk")
 
 
 def _add_events(verbs: _VerbsAction, mode_option: _Parser) -> None:

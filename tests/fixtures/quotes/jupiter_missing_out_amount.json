@@ -1,0 +1,5 @@
+{
+  "inAmount": "1000000",
+  "priceImpact": "1.87",
+  "routePlan": [{"swapInfo": {"label": "Pump.fun Amm"}}]
+}

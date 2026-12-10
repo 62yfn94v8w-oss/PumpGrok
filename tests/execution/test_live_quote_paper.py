@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from pumpgrok.cli.approvals import approval_verb
 from pumpgrok.cli.codes import EXIT_CONFIG, EXIT_LIVE, EXIT_OK
 from pumpgrok.cli.paper_cycle import (
-    build_live_book,
+    build_market_book,
     exit_verb,
     paper_auto_verb,
     risk_verdict_verb,
@@ -25,7 +25,7 @@ from pumpgrok.cli.paper_cycle import (
 from pumpgrok.cli.parsing import build_parser
 from pumpgrok.cli.verbs_state import _ticket_verb
 from pumpgrok.config.settings import Settings, load_settings
-from pumpgrok.execution.live_paper import (
+from pumpgrok.execution.market_paper import (
     auto_size_lamports,
     latest_verdict,
     monitor_once,
@@ -33,10 +33,10 @@ from pumpgrok.execution.live_paper import (
     require_auto_paper,
     run_auto_entry,
 )
-from pumpgrok.execution.live_quotes import (
+from pumpgrok.execution.market_quotes import (
     HttpQuoteBook,
-    LiveMark,
-    LiveQuoteError,
+    MarketMark,
+    MarketQuoteError,
     enforce_buy,
     parse_jupiter_order,
 )
@@ -48,7 +48,7 @@ from pumpgrok.tools import ensure_paper_genesis
 from pumpgrok.tools.onchain.rpc import RpcError
 
 ROOT = Path(__file__).resolve().parents[2]
-OVERLAY = ROOT / "config" / "aggressive-paper.toml"
+OVERLAY = ROOT / "src" / "pumpgrok" / "config" / "operators" / "aggressive-paper.toml"
 MINT = "So11111111111111111111111111111111111111112"
 TICKET = "SOL-20260201-001"
 START = 1_769_900_000.0
@@ -74,8 +74,8 @@ def _mark(
     out_amount: int,
     impact: Decimal,
     max_age_s: float = 60.0,
-) -> LiveMark:
-    return LiveMark(
+) -> MarketMark:
+    return MarketMark(
         mint=MINT,
         source="jupiter+dexscreener",
         fetched_at=now,
@@ -102,7 +102,7 @@ class Scripted:
         del now
         return Decimal("100")
 
-    async def buy(self, mint: str, lamports: int, slippage_bps: int, now: float) -> LiveMark:
+    async def buy(self, mint: str, lamports: int, slippage_bps: int, now: float) -> MarketMark:
         del mint, slippage_bps
         return _mark(
             now,
@@ -112,11 +112,11 @@ class Scripted:
             impact=Decimal("0.01"),
         )
 
-    async def mark(self, mint: str, now: float) -> LiveMark:
+    async def mark(self, mint: str, now: float) -> MarketMark:
         del mint
         return _mark(now, price=self.exit_price, in_amount=0, out_amount=0, impact=Decimal(0))
 
-    async def sell(self, mint: str, token_units: int, slippage_bps: int, now: float) -> LiveMark:
+    async def sell(self, mint: str, token_units: int, slippage_bps: int, now: float) -> MarketMark:
         del mint, slippage_bps
         return _mark(
             now,
@@ -158,9 +158,14 @@ def _rows() -> list[dict[str, object]]:
         store.close()
 
 
-def test_jupiter_quote_without_impact_is_refused() -> None:
-    with pytest.raises(LiveQuoteError, match="price impact"):
-        parse_jupiter_order({"inAmount": "10", "outAmount": "20"})
+def test_jupiter_quote_without_impact_keeps_the_size() -> None:
+    """A missing impact is filled from the mid later. A missing out amount refuses."""
+    in_amount, out_amount, impact, *_rest = parse_jupiter_order(
+        {"inAmount": "10", "outAmount": "20"}
+    )
+    assert (in_amount, out_amount, impact) == (10, 20, None)
+    with pytest.raises(MarketQuoteError, match="missing size"):
+        parse_jupiter_order({"inAmount": "10"})
 
 
 def test_slippage_bound_comes_from_the_caller() -> None:
@@ -168,7 +173,7 @@ def test_slippage_bound_comes_from_the_caller() -> None:
     wide = _mark(now, price=Decimal(1000), in_amount=1000, out_amount=1, impact=Decimal("0.02"))
     enforce_buy(wide, lamports=1000, slippage_bps=300, now=now, liquidity_multiple=1)
     tight = _mark(now, price=Decimal(1000), in_amount=1000, out_amount=1, impact=Decimal("0.04"))
-    with pytest.raises(LiveQuoteError, match="slippage"):
+    with pytest.raises(MarketQuoteError, match="slippage"):
         enforce_buy(tight, lamports=1000, slippage_bps=300, now=now, liquidity_multiple=1)
     stale = _mark(
         now - 120,
@@ -177,7 +182,7 @@ def test_slippage_bound_comes_from_the_caller() -> None:
         out_amount=1,
         impact=Decimal("0.01"),
     )
-    with pytest.raises(LiveQuoteError, match="freshness"):
+    with pytest.raises(MarketQuoteError, match="freshness"):
         enforce_buy(stale, lamports=1000, slippage_bps=300, now=now, liquidity_multiple=1)
 
 
@@ -186,7 +191,7 @@ def test_size_and_position_cap_follow_the_overlay(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     settings = _settings(monkeypatch, auto=True)
-    assert auto_size_lamports(settings.risk) == int(
+    assert auto_size_lamports(settings.risk, settings.risk.paper_equity_lamports) == int(
         Decimal(settings.risk.paper_equity_lamports) * settings.risk.max_trade_fraction
     )
     clock = FixtureClock(START)
@@ -213,9 +218,7 @@ def test_size_and_position_cap_follow_the_overlay(
                 },
             )
         _ticket(store, clock)
-        record_risk_verdict(
-            store, ticket_id=TICKET, mint=MINT, verdict="CLEAR", clock=clock
-        )
+        record_risk_verdict(store, ticket_id=TICKET, mint=MINT, verdict="CLEAR", clock=clock)
     finally:
         store.close()
     store = LedgerStore(str(PAPER_LEDGER_PATH))
@@ -291,7 +294,7 @@ def test_clear_ticket_buys_once_and_stop_sells(
     settings = _settings(monkeypatch, auto=True)
     book = Scripted(_through_stop(settings))
     monkeypatch.setattr(
-        "pumpgrok.cli.paper_cycle.build_live_book",
+        "pumpgrok.cli.paper_cycle.build_market_book",
         lambda _settings, _client, _clock: book,
     )
     created = build_parser().parse_args(
@@ -393,8 +396,20 @@ def test_live_mode_still_refuses_the_human_verb(
     monkeypatch.chdir(tmp_path)
     settings = _settings(monkeypatch, auto=False).model_copy(update={"mode": "live"})
     args = build_parser().parse_args(
-        ["approval", "record", "--kind", "human_buy", "--ticket", TICKET, "--mint", MINT,
-         "--size", "0.02 SOL", "--slippage", "3%"]
+        [
+            "approval",
+            "record",
+            "--kind",
+            "human_buy",
+            "--ticket",
+            TICKET,
+            "--mint",
+            MINT,
+            "--size",
+            "0.02 SOL",
+            "--slippage",
+            "3%",
+        ]
     )
     assert approval_verb(args, settings) == EXIT_LIVE
     place = build_parser().parse_args(["sniper", "place", "--ticket", TICKET, "--live"])
@@ -418,7 +433,7 @@ def test_rpc_failure_refuses_and_does_not_log_the_url(
         rpc=Broken(),  # type: ignore[arg-type]
     )
     caplog.set_level(logging.WARNING)
-    with pytest.raises(LiveQuoteError, match="rpc mint"):
+    with pytest.raises(MarketQuoteError, match="rpc mint"):
         asyncio_run(book._confirm_mint(MINT))
     text = " ".join(record.getMessage() for record in caplog.records)
     assert "secret.example" not in text
@@ -439,14 +454,14 @@ def test_live_book_reads_the_configured_rpc_pool(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     settings = _settings(monkeypatch, auto=False)
-    book = build_live_book(settings, httpx.AsyncClient(), WallClock())
+    book = build_market_book(settings, httpx.AsyncClient(), WallClock())
     assert book._use_rpc is True
     assert book._rpc_endpoints[0] == "https://mainnet.helius-rpc.com"
     assert book._api_key_hosts == ("mainnet.helius-rpc.com",)
 
 
 def test_execute_url_is_refused() -> None:
-    with pytest.raises(LiveQuoteError, match="quote endpoint"):
+    with pytest.raises(MarketQuoteError, match="quote endpoint"):
         HttpQuoteBook(
             httpx.AsyncClient(),
             WallClock(),
@@ -468,7 +483,7 @@ def asyncio_run(awaitable: object) -> dict[str, object]:
 
 def test_missing_quote_body_is_not_a_guess() -> None:
     body = json.loads('{"inAmount": "5", "outAmount": "0", "priceImpact": "1"}')
-    with pytest.raises(LiveQuoteError):
+    with pytest.raises(MarketQuoteError):
         parse_jupiter_order(body)
 
 
