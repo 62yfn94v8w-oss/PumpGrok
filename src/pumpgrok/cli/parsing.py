@@ -131,9 +131,7 @@ def _add_risk_chief_rug(verbs: _VerbsAction, mode_option: _Parser) -> None:
     risk_cmd = risk.add_subparsers(dest="cmd", required=True, metavar="RISK")
     risk_audit = risk_cmd.add_parser("audit", help="audit open leads")
     risk_audit.add_argument("--pending", action="store_true", help="audit pending leads only")
-    risk_verdict = risk_cmd.add_parser(
-        "verdict", help="record a RISK verdict on the paper ledger"
-    )
+    risk_verdict = risk_cmd.add_parser("verdict", help="record a RISK verdict on the paper ledger")
     risk_verdict.add_argument(
         "--ticket", required=True, type=_ticket, help="ticket id SOL-YYYYMMDD-NNN"
     )
